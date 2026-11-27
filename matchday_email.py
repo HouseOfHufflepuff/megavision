@@ -2,12 +2,23 @@
 Weekly matchday preview: this week's fixtures, fans and gates, MEGAVISION
 Rank XIs, anyone Out who would start, and a pick.
 
-POLYSCI is the league sponsor. CTA button only (no lower banner PNG --
-Gmail). The only link is the X profile. Prints the body. Never sends.
+Write WEEK_COPY[week] before mailing. The script fills records, crowd,
+gate, and the Rank XI from live data. The copy is the kicker and the take.
+Do not mail the skeleton. Print the body, put it in a Gmail draft, stop.
+Jer QAs. Do not send.
+
+    headline  The week, in human. First at last. A building. Not a table.
+    lede      The real weekend first (the derby, Arsenal-City), then Mega:
+              gate, who is first, the Out that matters. Exact numbers.
+    games     kicker + take per matchup. XIs, records, crowd, pick are
+              rendered from data so they cannot drift.
+
+POLYSCI is the league sponsor. Hosted https wordmark. CTA is Watch RUN
+then follow on Instagram. No cid, no Google Fonts, no google.com links.
 
 Run:
-    python3 matchday_email.py 9
-    python3 matchday_email.py 9 --html /tmp/gw9-preview.html
+    python3 matchday_email.py 12
+    python3 matchday_email.py 12 --html /tmp/gw12-preview.html
 """
 import argparse
 import html
@@ -27,6 +38,74 @@ TEAM_FULL_NAME = {code: name for code, name, _ in TEAMS}
 FORMATION_SLOTS = fl.FORMATION_SLOTS
 CITY_XI_META = Path("/Users/houseofhufflepuff/Development/polysci/epl/output/mci_vs_bha_2026-10-31_starting11_meta.json")
 CITY_XI_VIDEO = Path("/Users/houseofhufflepuff/Development/polysci/epl/output/mci_vs_bha_2026-10-31_starting11.mp4")
+
+# Human copy on top of the live Rank XI. Fill this. The renderer adds
+# records, crowd, gate, both XIs, and the pick from Fantrax + player_gameweek.
+WEEK_COPY = {
+    12: {
+        "headline": "GW12. First goes to last.",
+        "lede": (
+            "Arsenal host City on Sunday. Everton host Liverpool. Forest host Chelsea "
+            "this afternoon. In Mega, first place is FAV, 6-1-2, 618.0 points, and they "
+            "go to The Great Northern, where BHB are 2-0-7 with 41 home fans. The Rank "
+            "XI likes last place. League gate $69.38. CRG have scored 697.5, the most in "
+            "the league, and they take Evanilson to the Stadium of Power. POW have "
+            "Brobbey Out. HUF are 6-0-3, second, at WTF."
+        ),
+        "games": {
+            ("FAV", "BHB"): {
+                "kicker": "First at last.",
+                "take": (
+                    "FAV's third forward is Fernandez-Pardo at 24.2. George is 40.8. "
+                    "BHB have Vuskovic at 85.3, Magalhaes, Guehi, Havertz, and they are "
+                    "2-0-7. The Rank XI still likes last place. Boscagli is a doubt."
+                ),
+            },
+            ("CRG", "POW"): {
+                "kicker": "Biggest crowd of the week.",
+                "take": (
+                    "Evanilson is 89.6, the top rank in the league, and he plays for CRG. "
+                    "Rice 78.0, Szoboszlai 76.8, van Hecke 84.8. Brobbey is out (thigh, "
+                    "Dec 2). The rank still has him starting. Leave him on the bench. "
+                    "POW's attack without him is Cunha 57.2 and Fatawu 46.8."
+                ),
+            },
+            ("DU", "ASS"): {
+                "kicker": "Isak against Haaland.",
+                "take": (
+                    "Raya is in Scout's XI at 50 percent. Treat him as a doubt. ASS have "
+                    "Haaland 84.3, Jackson 77.3, Delap 61.9, and Daniel James at 27.6. "
+                    "DU have Isak 80.9, Okafor 73.6, Strand Larsen 66.5, and Janelt 77.5, "
+                    "who hit one from 30 yards on Monday."
+                ),
+            },
+            ("HUF", "WTF"): {
+                "kicker": "Second at eleventh.",
+                "take": (
+                    "van Dijk 81.8, Hill 80.7, Petrovic 78.4. WTF have Roefs 79.1 and "
+                    "Rogers 74.5. Then Foden 43.1 and Kroupi 37.3, a doubt. Cherki is "
+                    "56.1 this week."
+                ),
+            },
+            ("NAC", "TTS"): {
+                "kicker": "Quietest ground of the week.",
+                "take": (
+                    "McBurnie scored in the 92nd and the 95th last week and beat Brighton. "
+                    "He is 83.0. Kelleher is 83.7. TTS have Trafford 81.3, then Elanga 45.3, "
+                    "Igor Jesus 35.1, Rashford 25.5 (doubt) as the forward line."
+                ),
+            },
+            ("QFC", "REN"): {
+                "kicker": "Tenth at fourth.",
+                "take": (
+                    "Verbruggen 85.7 is why QFC's XI is not a wipeout. Dunk is 70.9 on this "
+                    "roster now. REN have Tavernier 81.4, Barry 75.2, Gross 74.0. Fernandes "
+                    "is a doubt. Welbeck 32.7 is the third forward."
+                ),
+            },
+        },
+    },
+}
 
 
 def num(value):
@@ -54,6 +133,10 @@ def last_name(name):
 
 def short_name(name):
     parts = [p for p in (name or "").split() if p]
+    if (len(parts) >= 3
+            and parts[-3].lower().rstrip(".") in PARTICLES
+            and parts[-2].lower().rstrip(".") in PARTICLES):
+        return f"{parts[-3]} {parts[-2]} {parts[-1]}"
     if len(parts) >= 2 and parts[-2].lower().rstrip(".") in PARTICLES:
         return f"{parts[-2]} {parts[-1]}"
     return parts[-1] if parts else name or ""
@@ -322,8 +405,69 @@ def city_paragraph(data):
     return " ".join(bits)
 
 
+def fpts_of(data, code):
+    row = next((r for r in data["senior"] if r["code"] == code), None)
+    if not row or row.get("fpts_for") is None:
+        return ""
+    return f", {num(row['fpts_for'])} points"
+
+
+def xi_bit(player):
+    name = short_name(player["name"])
+    if player.get("out"):
+        return f"{name} out ({inj_short(player).split()[0].lower()})"
+    if player.get("doubt"):
+        return f"{name} {player['mv']:.1f} (doubt)"
+    return f"{name} {player['mv']:.1f}"
+
+
+def xi_line(code, players):
+    return f"{code}: " + ", ".join(xi_bit(p) for p in players) + "."
+
+
+def pick_line(preview):
+    away, home = preview["away"], preview["home"]
+    if preview["pick"]:
+        winner, loser = (home, away) if preview["pick"] == home else (away, home)
+        wsum = preview["home_sum"] if winner == home else preview["away_sum"]
+        lsum = preview["away_sum"] if winner == home else preview["home_sum"]
+        return f"Pick: {winner}. Rank XI {num(wsum)} to {num(lsum)}."
+    return f"Level. Rank XI {away} {num(preview['away_sum'])}, {home} {num(preview['home_sum'])}."
+
+
+def crowd_line(preview, data):
+    away, home = preview["away"], preview["home"]
+    sold = " Sold out." if preview["sold_out"] else ""
+    bonus = ""
+    if preview["bonuses"]:
+        bonus = " " + preview["bonuses"][0].split(" (")[0] + "."
+    return (
+        f"{away} {preview['away_record']}{fpts_of(data, away)}. "
+        f"{home} {preview['home_record']}{fpts_of(data, home)}. "
+        f"{num(preview['attendance'])} at {preview['stadium']} ({num(preview['capacity'])}). "
+        f"Gate {money(preview['gate'])}.{sold}{bonus}"
+    )
+
+
+def render_game_block(preview, data, copy):
+    away, home = preview["away"], preview["home"]
+    header = f"{away} {num(preview['away_fans'])} @ {home} {num(preview['home_fans'])}"
+    kicker = (copy or {}).get("kicker") or ""
+    take = (copy or {}).get("take") or ""
+    lines = [header, ""]
+    lead = " ".join(bit for bit in (kicker, crowd_line(preview, data)) if bit)
+    lines.append(lead)
+    lines.append(xi_line(away, preview["away_xi"]))
+    lines.append(xi_line(home, preview["home_xi"]))
+    if take:
+        lines.append(take)
+    lines.append(pick_line(preview))
+    return "\n".join(lines)
+
+
 def render_email(data):
     week = data["week"]
+    copy = WEEK_COPY.get(week) or {}
     previews = data["previews"]
     leader = next(r for r in data["senior"] if r["rank"] == 1)
     first_v_second = next((p for p in previews if {p["home_rank"], p["away_rank"]} == {1, 2}), None)
@@ -334,25 +478,30 @@ def render_email(data):
                 outs.append((code, player))
     pool = [player for preview in previews for player in preview["home_xi"] + preview["away_xi"]]
     league_best = max(pool, key=lambda x: x["mv"]) if pool else None
-    headline = f"GW{week}. {leader['code']} are {leader['record']}, first."
-    if first_v_second:
+    headline = copy.get("headline") or f"GW{week}. {leader['code']} are {leader['record']}, first."
+    if not copy.get("headline") and first_v_second:
         headline = (
             f"GW{week}. {first_v_second['away_full']} at {first_v_second['home_full']}. First against second."
         )
-    lede = (
+    lede = copy.get("lede") or (
         f"Six games. The league gate is {money(data['league_gate'])}. "
         f"{leader['code']} are {leader['record']} and first."
     )
-    if outs:
+    if not copy.get("lede") and outs:
         who = ", ".join(f"{code} has {player['name']} Out in the XI" for code, player in outs)
         lede += f" {who}."
     city_para = city_paragraph(data)
-    games = [game_story(preview, data["city_owned"], league_best) for preview in previews]
-    lines = ["polysci", headline, "", lede, ""]
+    games = []
+    game_copy = copy.get("games") or {}
+    for preview in previews:
+        key = (preview["away"], preview["home"])
+        if key in game_copy or copy:
+            games.append(render_game_block(preview, data, game_copy.get(key)))
+        else:
+            games.append(game_story(preview, data["city_owned"], league_best))
+    lines = [headline, "", lede, ""]
     if city_para:
         lines.extend(["THE POLYSCI XI", city_para, ""])
-    lines.append("THE GAMES")
-    lines.append("")
     for game in games:
         lines.append(game)
         lines.append("")
@@ -360,40 +509,34 @@ def render_email(data):
     return "\n".join(lines), headline, lede, city_para, games
 
 
+def _p(text, size=15, weight=400, color=None, margin="0 0 14px", extra=""):
+    color = color or email_brand.INK
+    return (
+        f'<p style="margin:{margin};font-family:Arial,Helvetica,sans-serif;'
+        f'font-size:{size}px;line-height:1.55;font-weight:{weight};color:{color}{extra}">'
+        f'{html.escape(text)}</p>'
+    )
+
+
 def render_html(data, headline, lede, city_para, games, banner_cid=None, banner_src=None, wordmark_src=None):
     week = data["week"]
     inner = []
-    inner.append(
-        f'<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:2px;font-weight:700;color:{email_brand.MUTED}">'
-        f'GW{week}</p>'
-    )
-    inner.append(
-        f'<p style="margin:0 0 14px;font-family:Arial,Helvetica,sans-serif;font-size:22px;line-height:1.25;font-weight:700;color:{email_brand.INK}">'
-        f'{html.escape(headline)}</p>'
-    )
-    inner.append(
-        f'<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:{email_brand.INK}">'
-        f'{html.escape(lede)}</p>'
-    )
+    inner.append(_p(f"GW{week}", size=13, weight=700, color=email_brand.MUTED, margin="0 0 8px",
+                    extra=";letter-spacing:2px"))
+    inner.append(_p(headline, size=22, weight=700, margin="0 0 14px"))
+    inner.append(_p(lede, margin="0 0 8px"))
     if city_para:
-        inner.append(
-            '<p style="margin:18px 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:1px;font-weight:700">THE POLYSCI XI</p>'
-        )
-        inner.append(
-            f'<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:{email_brand.INK}">'
-            f'{html.escape(city_para)}</p>'
-        )
-    inner.append(
-        '<p style="margin:18px 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:13px;letter-spacing:1px;font-weight:700">THE GAMES</p>'
-    )
+        inner.append(_p("THE POLYSCI XI", size=13, weight=700, margin="18px 0 8px", extra=";letter-spacing:1px"))
+        inner.append(_p(city_para))
     for game in games:
-        inner.append(
-            f'<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:{email_brand.INK}">'
-            f'{html.escape(game)}</p>'
-        )
-    inner.append(
-        f'<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:15px;color:{email_brand.INK}">-- MegaBot</p>'
-    )
+        parts = [p for p in game.split("\n") if p]
+        if not parts:
+            continue
+        inner.append(_p(parts[0], size=16, weight=700, color=email_brand.INK, margin="22px 0 8px"))
+        for part in parts[1:-1]:
+            inner.append(_p(part, size=15, margin="0 0 8px"))
+        inner.append(_p(parts[-1], size=15, weight=700, margin="0 0 4px"))
+    inner.append(_p("-- MegaBot", margin="18px 0 8px"))
     footer = email_brand.sponsor_cta_html(include_banner=False)
     mark = email_brand.wordmark_html(wordmark_src)
     return f'''<!doctype html>

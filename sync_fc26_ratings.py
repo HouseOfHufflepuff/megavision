@@ -1,5 +1,5 @@
 """
-Upsert live EA Sports FC 26 ratings (overall, potential, transfer value)
+Upsert live EA Sports FC 27 ratings (overall, potential, transfer value)
 into mega.db's team_players table, matched by player name (which db.py
 already stores cleaned via player_clean.clean_player, run by
 sync_players.py).
@@ -20,7 +20,7 @@ from fc26_ratings import fetch_all_players, build_lookup, match
 
 
 def main():
-    print("Fetching live FC 26 ratings...")
+    print("Fetching live FC 27 ratings...")
     players = fetch_all_players()
     lookup = build_lookup(players)
     print(f"Got {len(players)} players across all leagues.")
@@ -54,7 +54,7 @@ def main():
     conn.commit()
     conn.close()
     print(f"Matched {matched} players. {ambiguous} ambiguous (shared surname, couldn't disambiguate), "
-          f"{unmatched} not found in the FC 26 dataset (not in the game, or a naming mismatch).")
+          f"{unmatched} not found in the FC 27 dataset (not in the game, or a naming mismatch).")
 
 
 if __name__ == "__main__":

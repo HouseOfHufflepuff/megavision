@@ -4,14 +4,14 @@ across three live sources for one gameweek --
 
   - Fantrax (fantrax_live.py): the PRIMARY source of who's a current EPL
     player and at which club/position -- live and roster-accurate.
-  - FC 26 ratings (fc26_ratings.py): age, height, weight, overall, pace,
-    potential. Community CSV mirror, all leagues. Matched to the Fantrax
-    player by NAME ONLY, ignoring the CSV's own club field entirely -- it
-    lags real transfers (e.g. still listed a player at his OLD club weeks
-    after a real move), so requiring it to match Fantrax's live club was
-    silently dropping anyone the CSV hadn't caught up on yet. Position
-    (via FC26_POS_TO_BUCKET) is used only to disambiguate when a surname
-    matches more than one FC26 player, never to filter by club.
+  - FC 27 ratings (fc26_ratings.py): age, height, weight, overall, pace,
+    potential. Community CSV mirror of EA FC 27, all leagues. Matched to
+    the Fantrax player by NAME ONLY, ignoring the CSV's own club field
+    entirely -- it lags real transfers (e.g. still listed a player at his
+    OLD club weeks after a real move), so requiring it to match Fantrax's
+    live club was silently dropping anyone the CSV hadn't caught up on
+    yet. Position (via FC26_POS_TO_BUCKET) is used only to disambiguate
+    when a surname matches more than one FC player, never to filter by club.
   - fantasyfootballscout.co.uk/team-news (ffs_scrape.py): predicted
     starting XI, Out list, fitness Doubts (with %), and a keyword read of
     the club's news blurb for a positive/negative mention flag.
@@ -177,7 +177,7 @@ def sync(week=None):
     fantrax_pool = fl.fetch_full_player_pool(sess)
     print(f"  {len(fantrax_pool)} Fantrax player rows.", file=sys.stderr)
 
-    print("Fetching FC 26 ratings (all leagues -- matched to Fantrax by name only, not club)...", file=sys.stderr)
+    print("Fetching FC 27 ratings (all leagues -- matched to Fantrax by name only, not club)...", file=sys.stderr)
     fc26_players = fc26.fetch_all_players()
     fc26_idx = build_fc26_index(fc26_players)
     print(f"  {len(fc26_players)} FC26 players worldwide, indexed by surname.", file=sys.stderr)
