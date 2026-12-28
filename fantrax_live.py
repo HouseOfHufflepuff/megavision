@@ -196,11 +196,69 @@ def _post(sess, method, **data):
     return resp.json()["responses"][0]["data"]
 
 
+def _public_json(sess, path):
+    """Public fxea GET. Fantrax now answers these with an API-key error
+    object instead of the old list/dict, so callers fall back to the
+    logged-in fxpa POST."""
+    resp = sess.get(f"https://www.fantrax.com/fxea/general/{path}", params={"leagueId": LEAGUE_ID}, timeout=20)
+    resp.raise_for_status()
+    payload = resp.json()
+    if isinstance(payload, dict) and payload.get("error"):
+        return None
+    return payload
+
+
+def _standings_rows(sess):
+    """Normalized standings rows from the public GET, or from the logged-in
+    POST getStandings table when the public endpoint requires an API key."""
+    payload = _public_json(sess, "getStandings")
+    if isinstance(payload, list):
+        return payload
+    data = _post(sess, "getStandings")
+    table = next(
+        (t for t in data.get("tableList") or [] if (t.get("caption") or "") == "Standings"),
+        None,
+    )
+    rows = []
+    for row in (table or {}).get("rows") or []:
+        fixed = row.get("fixedCells") or []
+        cells = row.get("cells") or []
+        team = fixed[1] if len(fixed) > 1 else {}
+        def cell(i):
+            return cells[i].get("content") if i < len(cells) else None
+        rank_raw = fixed[0].get("content") if fixed else None
+        try:
+            rank = int(rank_raw)
+        except (TypeError, ValueError):
+            rank = rank_raw
+        try:
+            points = float(cell(3))
+        except (TypeError, ValueError):
+            points = cell(3)
+        try:
+            fpts = float(cell(5))
+        except (TypeError, ValueError):
+            fpts = cell(5)
+        try:
+            win_pct = float(cell(4)) if cell(4) not in (None, "") else None
+            if isinstance(cell(4), str) and cell(4).startswith("."):
+                win_pct = float("0" + cell(4))
+        except (TypeError, ValueError):
+            win_pct = cell(4)
+        rows.append({
+            "teamId": team.get("teamId"),
+            "teamName": team.get("content"),
+            "rank": rank,
+            "points": points,
+            "totalPointsFor": fpts,
+            "winPercentage": win_pct,
+        })
+    return rows
+
+
 def fetch_standings(sess):
     """code -> {rank, record, points, win_pct}. Public endpoint, no auth needed."""
-    resp = sess.get("https://www.fantrax.com/fxea/general/getStandings", params={"leagueId": LEAGUE_ID}, timeout=20)
-    resp.raise_for_status()
-    by_team_id = {row["teamId"]: row for row in resp.json()}
+    by_team_id = {row["teamId"]: row for row in _standings_rows(sess)}
     out = {}
     for code, team_id in FANTRAX_TEAM_ID.items():
         row = by_team_id.get(team_id)
@@ -222,10 +280,8 @@ def fetch_all_standings(sess):
     "top 12" on the standings page today is the Jr teams. Each row is
     tagged with our resolved code (Jr folds into its Sr code, same as
     fetch_position_leaders) so callers can use whichever has real signal."""
-    resp = sess.get("https://www.fantrax.com/fxea/general/getStandings", params={"leagueId": LEAGUE_ID}, timeout=20)
-    resp.raise_for_status()
     out = []
-    for row in resp.json():
+    for row in _standings_rows(sess):
         out.append({
             "team_name": row["teamName"],
             "team_id": row["teamId"],
@@ -295,23 +351,36 @@ def fetch_schedule(sess, periods=REGULAR_SEASON_PERIODS):
     (flipped home/away) and must never be used as a schedule source again.
     Public endpoint, no auth needed. Each entry: week (== the real EPL
     gameweek number, == the Fantrax period), home code, away code."""
-    resp = sess.get("https://www.fantrax.com/fxea/general/getLeagueInfo", params={"leagueId": LEAGUE_ID}, timeout=20)
-    resp.raise_for_status()
     id_to_code = {v: k for k, v in FANTRAX_TEAM_ID.items()}
     games = []
-    for period in resp.json()["matchups"]:
-        fantrax_period = period["period"]
+    payload = _public_json(sess, "getLeagueInfo")
+    if isinstance(payload, dict) and payload.get("matchups"):
+        for period in payload["matchups"]:
+            fantrax_period = period["period"]
+            if fantrax_period not in periods:
+                continue
+            week = fantrax_period
+            for m in period["matchupList"]:
+                home, away = m.get("home", {}), m.get("away", {})
+                if home.get("TBD") or away.get("TBD"):
+                    continue
+                home_code = id_to_code.get(home.get("id"))
+                away_code = id_to_code.get(away.get("id"))
+                if home_code and away_code:
+                    games.append({"week": week, "home": home_code, "away": away_code})
+        return games
+    data = _post(sess, "getMatchups")
+    for period in data.get("periods") or []:
+        fantrax_period = period.get("number")
         if fantrax_period not in periods:
             continue
-        week = fantrax_period
-        for m in period["matchupList"]:
-            home, away = m.get("home", {}), m.get("away", {})
-            if home.get("TBD") or away.get("TBD"):
-                continue
+        for m in period.get("matchups") or []:
+            home = m.get("homeTeam") or {}
+            away = m.get("awayTeam") or {}
             home_code = id_to_code.get(home.get("id"))
             away_code = id_to_code.get(away.get("id"))
             if home_code and away_code:
-                games.append({"week": week, "home": home_code, "away": away_code})
+                games.append({"week": fantrax_period, "home": home_code, "away": away_code})
     return games
 
 
